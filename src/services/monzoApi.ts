@@ -3,19 +3,15 @@ import type { Account, Transaction, TransactionsResponse, AccountsResponse, Monz
 const API_BASE = '/api';
 
 class MonzoApiService {
-  private accessToken: string | null = null;
-
   constructor() {
     // No longer using local token storage - backend handles session
   }
 
   setAccessToken(token: string) {
-    this.accessToken = token;
     localStorage.setItem('monzo_access_token', token);
   }
 
   clearAccessToken() {
-    this.accessToken = null;
     localStorage.removeItem('monzo_access_token');
   }
 

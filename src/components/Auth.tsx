@@ -13,9 +13,7 @@ export default function Auth({ onAuthSuccess }: AuthProps) {
   const [isLoading, setIsLoading] = useState(false);
   // WARNING: These values are forced into the frontend for testing per user request.
   // Storing client secrets in frontend code is insecure. See the security note below.
-  const [clientId, setClientId] = useState('oauth2client_0000AxN1xfwtfQi3EwsCBu');
-  const [clientSecret, setClientSecret] = useState('mnzpub.ftYZe02S34F4m8ZVmUEAsgxFz0cQG+bM60T4HkP9P0cHI9bkoYeUH5k7MXhS3/iKEVWvAaAicbbJ1JevtEBkKQ==');
-  const [redirectUri, setRedirectUri] = useState(`http://localhost:5175/api/oauth/callback`);
+  const redirectUri = 'http://localhost:5175/api/oauth/callback';
   const [authTab, setAuthTab] = useState('token');
 
   const handleTokenSubmit = async (e: React.FormEvent) => {

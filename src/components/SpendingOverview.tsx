@@ -1,19 +1,9 @@
 import { Paper, Text, Group, Grid, ThemeIcon } from '@mantine/core';
 import { IconTrendingUp, IconTrendingDown, IconMinus, IconCalendarWeek, IconCalendarMonth, IconHistory, IconCoins } from '@tabler/icons-react';
-import type { Transaction } from '../types/monzo';
-
-// Support both regular transactions and manual entries
-type CombinedTransaction = Transaction | {
-  id: string;
-  created: string;
-  description: string;
-  amount: number;
-  category: string;
-  isManualEntry: true;
-};
+import type { UnifiedTransaction } from '../types/transactions';
 
 interface SpendingOverviewProps {
-  transactions: CombinedTransaction[];
+  transactions: UnifiedTransaction[];
   selectedCategory: string;
 }
 
@@ -33,13 +23,12 @@ export default function SpendingOverview({ transactions, selectedCategory }: Spe
       .filter(t => {
         const transactionDate = new Date(t.created);
         const isInPeriod = transactionDate >= startDate && (!endDate || transactionDate < endDate);
-        
-        // Exclude credit payments from spending calculations
+        // Exclude credit payments
         const isCreditPayment = 'isCreditPayment' in t && t.isCreditPayment;
-        
         return isInPeriod && !isCreditPayment;
       })
-      .reduce((sum, t) => sum + Math.abs(t.amount), 0) / 100;
+      // Standard convention: negative amounts are spending
+      .reduce((sum, t) => sum + (t.amount < 0 ? -t.amount : 0), 0) / 100;
   };
 
   const thisMonthSpending = getSpendingForPeriod(thisMonth);
@@ -51,7 +40,8 @@ export default function SpendingOverview({ transactions, selectedCategory }: Spe
       const isCreditPayment = 'isCreditPayment' in t && t.isCreditPayment;
       return !isCreditPayment;
     })
-    .reduce((sum, t) => sum + Math.abs(t.amount), 0) / 100;
+    // Standard convention: negative amounts are spending
+    .reduce((sum, t) => sum + (t.amount < 0 ? -t.amount : 0), 0) / 100;
 
   const monthlyChange = lastMonthSpending > 0 
     ? ((thisMonthSpending - lastMonthSpending) / lastMonthSpending) * 100 

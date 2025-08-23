@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Paper, Title, Text, NumberInput, Group, Stack, Progress, ThemeIcon, Grid, Alert, Badge } from '@mantine/core';
-import { IconPigMoney, IconTrendingUp, IconTrendingDown, IconAlertTriangle, IconCheck } from '@tabler/icons-react';
+import { IconPigMoney, IconTrendingDown, IconAlertTriangle, IconCheck } from '@tabler/icons-react';
 import type { Transaction } from '../types/monzo';
 
 interface SavingsPlannerProps {
@@ -18,48 +18,69 @@ export default function SavingsPlanner({ transactions }: SavingsPlannerProps) {
     }).format(amount);
   };
 
-  // Calculate average monthly spending from transactions (including transfers but excluding savings)
+  // Calculate average monthly spending using the same logic as SpendingChart
   const calculateMonthlySpending = () => {
     if (transactions.length === 0) return 0;
 
     const now = new Date();
-    // Properly handle 3 months ago calculation
-    const threeMonthsAgoDate = new Date(now);
-    threeMonthsAgoDate.setMonth(threeMonthsAgoDate.getMonth() - 3);
-    const threeMonthsAgo = new Date(threeMonthsAgoDate.getFullYear(), threeMonthsAgoDate.getMonth(), 1);
+    const monthlyData: Array<{ month: Date; spending: number }> = [];
     
-    // Filter to include spending transactions + transfers BUT exclude savings
-    const actualSpendingTransactions = transactions.filter(t => {
-      const transactionDate = new Date(t.created);
-      if (transactionDate < threeMonthsAgo) return false;
+    // Try to get last 3 months of data, fall back to 2 months if needed
+    const monthsToTry = [3, 2];
+    let validMonths = 0;
+    
+    for (const monthCount of monthsToTry) {
+      monthlyData.length = 0; // Clear previous attempts
+      validMonths = 0;
       
-      const category = t.category?.toLowerCase().trim() || '';
-      const description = t.description?.toLowerCase() || '';
-      
-      // Exclude savings transfers - these are just moving money to your own savings
-      if (category.includes('saving') || category === 'savings' || 
-          description.includes('saving') ||
-          description.includes('pot deposit')) {
-        return false;
+      // Create months array
+      for (let i = monthCount - 1; i >= 0; i--) {
+        const targetMonth = now.getMonth() - i;
+        const targetYear = now.getFullYear() + Math.floor(targetMonth / 12);
+        const normalizedMonth = ((targetMonth % 12) + 12) % 12;
+        
+        const monthStart = new Date(targetYear, normalizedMonth, 1);
+        
+        monthlyData.push({
+          month: monthStart,
+          spending: 0
+        });
       }
       
-      // Include transfers and regular spending (matches Dashboard logic)
-      return (
-        t.include_in_spending || // Use Monzo's include_in_spending field
-        t.amount < 0 || // Also include negative amounts (for backwards compatibility)
-        (category && ['transfers', 'transfer'].includes(category)) // Explicitly include transfers
-      );
-    });
-
-    if (actualSpendingTransactions.length === 0) return 0;
-
-    const totalSpending = actualSpendingTransactions.reduce((sum, t) => sum + Math.abs(t.amount), 0) / 100;
+      // Calculate spending for each month using SpendingChart logic
+      transactions.forEach(transaction => {
+        // Exclude credit payments (same as SpendingChart)
+        const isCreditPayment = 'isCreditPayment' in transaction && transaction.isCreditPayment;
+        if (isCreditPayment) return;
+        
+        const transactionDate = new Date(transaction.created);
+        const transactionYear = transactionDate.getFullYear();
+        const transactionMonth = transactionDate.getMonth();
+        
+        // Find matching month in our data
+        const monthData = monthlyData.find(m => 
+          m.month.getFullYear() === transactionYear && m.month.getMonth() === transactionMonth
+        );
+        
+        if (monthData && transaction.amount < 0) {
+          monthData.spending += -transaction.amount / 100;
+        }
+      });
+      
+      // Count months with actual spending data
+      validMonths = monthlyData.filter(m => m.spending > 0).length;
+      
+      // If we have enough data, use this
+      if (validMonths >= Math.min(2, monthCount)) {
+        break;
+      }
+    }
     
-    // Calculate number of months covered
-    const earliestTransaction = new Date(Math.min(...actualSpendingTransactions.map(t => new Date(t.created).getTime())));
-    const monthsCovered = Math.max(1, Math.ceil((now.getTime() - earliestTransaction.getTime()) / (1000 * 60 * 60 * 24 * 30)));
+    if (validMonths === 0) return 0;
     
-    return totalSpending / monthsCovered;
+    // Calculate average from months with data
+    const totalSpending = monthlyData.reduce((sum, m) => sum + m.spending, 0);
+    return totalSpending / validMonths;
   };
 
   const monthlySpending = calculateMonthlySpending();

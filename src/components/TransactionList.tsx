@@ -1,28 +1,153 @@
 import { useState } from 'react';
-import { Paper, Title, TextInput, Select, Group, Avatar, Text, Badge, Table, ScrollArea, Pagination, Center, Stack } from '@mantine/core';
+import { Paper, Title, TextInput, Select, Group, Avatar, Text, Badge, Table, ScrollArea, Pagination, Center, Stack, Tooltip, Menu, ActionIcon } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconChevronDown, IconCheck, IconX } from '@tabler/icons-react';
 import { IconSearch } from '@tabler/icons-react';
 import type { Transaction } from '../types/monzo';
-
-// Support both regular transactions and manual entries
-type CombinedTransaction = Transaction | {
-  id: string;
-  created: string;
-  description: string;
-  amount: number;
-  category: string;
-  isManualEntry: true;
-};
+import type { UnifiedTransaction } from '../types/transactions';
 
 interface TransactionListProps {
-  transactions: CombinedTransaction[];
+  transactions: UnifiedTransaction[];
   selectedCategory: string;
+  onDataChange?: () => void;
 }
 
-export default function TransactionList({ transactions, selectedCategory }: TransactionListProps) {
+export default function TransactionList({ transactions, selectedCategory, onDataChange }: TransactionListProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('date');
   const [activePage, setActivePage] = useState(1);
+  const [editingDescription, setEditingDescription] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
   const itemsPerPage = 25;
+
+  // Grouped categories for better UX
+  const CATEGORY_GROUPS = [
+    {
+      label: 'Common Spending',
+      categories: ['groceries', 'eating_out', 'transport', 'shopping', 'fuel', 'bills']
+    },
+    {
+      label: 'Lifestyle & Personal',
+      categories: ['entertainment', 'healthcare', 'personal_care', 'clothing', 'education']
+    },
+    {
+      label: 'Home & Services',
+      categories: ['home_improvement', 'maintenance', 'professional_services', 'subscriptions', 'insurance']
+    },
+    {
+      label: 'Other',
+      categories: ['gifts', 'parking', 'delivery_fees', 'holidays', 'family', 'charity', 'general']
+    },
+    {
+      label: 'Financial',
+      categories: ['income', 'savings', 'investments', 'transfers', 'expenses', 'cash']
+    }
+  ];
+
+  const handleTransactionClick = async (event: React.MouseEvent, transaction: UnifiedTransaction) => {
+    // Only handle Ctrl+click for manual entries
+    if (event.ctrlKey && 'isManualEntry' in transaction && transaction.isManualEntry) {
+      event.preventDefault();
+      await updateTransactionCategory(transaction.id, 'general');
+    }
+  };
+
+  const updateTransactionCategory = async (transactionId: string, newCategory: string) => {
+    try {
+      const response = await fetch(`/api/user-data/manual-entries/${transactionId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ category: newCategory }),
+      });
+
+      if (response.ok) {
+        notifications.show({
+          title: 'Category Updated',
+          message: `Transaction category changed to '${formatCategoryName(newCategory)}'`,
+          color: 'green',
+        });
+        // Trigger data refresh in parent component
+        if (onDataChange) {
+          onDataChange();
+        }
+      } else {
+        notifications.show({
+          title: 'Error',
+          message: 'Failed to update transaction category',
+          color: 'red',
+        });
+      }
+    } catch (error) {
+      notifications.show({
+        title: 'Error',
+        message: 'Failed to update transaction category',
+        color: 'red',
+      });
+    }
+  };
+
+  const handleDescriptionClick = (event: React.MouseEvent, transaction: UnifiedTransaction) => {
+    if (event.ctrlKey && 'isManualEntry' in transaction && transaction.isManualEntry) {
+      event.stopPropagation();
+      setEditingDescription(transaction.id);
+      setEditingText(transaction.description || '');
+    }
+  };
+
+  const updateTransactionDescription = async (transactionId: string, newDescription: string) => {
+    try {
+      const response = await fetch(`/api/user-data/manual-entries/${transactionId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({ description: newDescription }),
+      });
+
+      if (response.ok) {
+        notifications.show({
+          title: 'Description Updated',
+          message: 'Transaction description has been updated',
+          color: 'green',
+        });
+        setEditingDescription(null);
+        setEditingText('');
+        // Trigger data refresh in parent component
+        if (onDataChange) {
+          onDataChange();
+        }
+      } else {
+        notifications.show({
+          title: 'Error',
+          message: 'Failed to update transaction description',
+          color: 'red',
+        });
+      }
+    } catch (error) {
+      notifications.show({
+        title: 'Error',
+        message: 'Failed to update transaction description',
+        color: 'red',
+      });
+    }
+  };
+
+  const cancelDescriptionEdit = () => {
+    setEditingDescription(null);
+    setEditingText('');
+  };
+
+  const handleDescriptionKeyPress = (event: React.KeyboardEvent, transactionId: string) => {
+    if (event.key === 'Enter') {
+      updateTransactionDescription(transactionId, editingText);
+    } else if (event.key === 'Escape') {
+      cancelDescriptionEdit();
+    }
+  };
 
   const formatCurrency = (amount: number) => {
     return new Intl.NumberFormat('en-GB', {
@@ -101,6 +226,25 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
       .replace(/\b\w/g, l => l.toUpperCase());
   };
 
+  const getCardInfo = (transaction: UnifiedTransaction) => {
+    const isManualEntry = 'isManualEntry' in transaction && transaction.isManualEntry;
+    
+    if (isManualEntry) {
+      // Use the card property directly from manual entry
+      const cardType = (transaction as any).card;
+      const cardLabels: Record<string, { label: string; emoji: string; color: string }> = {
+        'amex_plat': { label: 'Amex Platinum', emoji: '💳', color: 'dark' },
+        'amex_ba': { label: 'Amex BA', emoji: '✈️', color: 'blue' },
+        'barclays': { label: 'Barclays', emoji: '🏦', color: 'teal' },
+        'extracted': { label: 'OCR Extract', emoji: '📱', color: 'orange' }
+      };
+      return cardLabels[cardType] || { label: cardType, emoji: '💳', color: 'gray' };
+    } else {
+      // Monzo transaction
+      return { label: 'Monzo', emoji: '🅜', color: 'red' };
+    }
+  };
+
   const getCategoryColor = (category: string) => {
     const normalized = normalizeCategory(category);
     
@@ -157,6 +301,10 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
           return aName.localeCompare(bName);
         case 'category':
           return a.category.localeCompare(b.category);
+        case 'card':
+          const aCard = getCardInfo(a).label;
+          const bCard = getCardInfo(b).label;
+          return aCard.localeCompare(bCard);
         default:
           return new Date(b.created).getTime() - new Date(a.created).getTime();
       }
@@ -194,7 +342,8 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
             { value: 'date', label: 'Date' },
             { value: 'amount', label: 'Amount' },
             { value: 'merchant', label: 'Merchant' },
-            { value: 'category', label: 'Category' }
+            { value: 'category', label: 'Category' },
+            { value: 'card', label: 'Card' }
           ]}
           style={{ minWidth: 120 }}
         />
@@ -217,13 +366,21 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
                 <Table.Tr>
                   <Table.Th>Transaction</Table.Th>
                   <Table.Th>Category</Table.Th>
+                  <Table.Th>Card</Table.Th>
                   <Table.Th>Date</Table.Th>
                   <Table.Th style={{ textAlign: 'right' }}>Amount</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {paginatedTransactions.map((transaction) => (
-                  <Table.Tr key={transaction.id}>
+                  <Table.Tr 
+                    key={transaction.id}
+                    onClick={(event) => handleTransactionClick(event, transaction)}
+                    style={{
+                      cursor: ('isManualEntry' in transaction && transaction.isManualEntry) ? 'pointer' : 'default'
+                    }}
+                    title={('isManualEntry' in transaction && transaction.isManualEntry) ? 'Ctrl+click to reset category to general for reclassification' : undefined}
+                  >
                     <Table.Td>
                       <Group gap="sm">
                         <Avatar size="sm" radius="xl">
@@ -232,31 +389,136 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
                             : ((transaction as Transaction).merchant?.emoji || getCategoryEmoji(normalizeCategory(transaction.category)))
                           }
                         </Avatar>
-                        <div>
-                          <Text size="sm" fw={500}>
-                            {('isManualEntry' in transaction && transaction.isManualEntry) 
-                              ? transaction.description
-                              : ((transaction as Transaction).merchant?.name || transaction.description)
-                            }
-                          </Text>
-                          {!('isManualEntry' in transaction && transaction.isManualEntry) && 
-                           (transaction as Transaction).merchant?.name && 
-                           transaction.description !== (transaction as Transaction).merchant?.name && (
-                            <Text size="xs" c="dimmed">
-                              {transaction.description}
-                            </Text>
+                        <div style={{ flex: 1 }}>
+                          {('isManualEntry' in transaction && transaction.isManualEntry) ? (
+                            editingDescription === transaction.id ? (
+                              <Group gap="xs" align="center">
+                                <TextInput
+                                  value={editingText}
+                                  onChange={(e) => setEditingText(e.target.value)}
+                                  onKeyDown={(e) => handleDescriptionKeyPress(e, transaction.id)}
+                                  size="sm"
+                                  style={{ flex: 1 }}
+                                  autoFocus
+                                />
+                                <ActionIcon
+                                  size="sm"
+                                  color="green"
+                                  variant="light"
+                                  onClick={() => updateTransactionDescription(transaction.id, editingText)}
+                                >
+                                  <IconCheck size={14} />
+                                </ActionIcon>
+                                <ActionIcon
+                                  size="sm"
+                                  color="red"
+                                  variant="light"
+                                  onClick={cancelDescriptionEdit}
+                                >
+                                  <IconX size={14} />
+                                </ActionIcon>
+                              </Group>
+                            ) : (
+                              <Text 
+                                size="sm" 
+                                fw={500}
+                                onClick={(e) => handleDescriptionClick(e, transaction)}
+                                style={{ 
+                                  cursor: 'pointer',
+                                  padding: '2px 4px',
+                                  borderRadius: '4px',
+                                  transition: 'background-color 0.2s'
+                                }}
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'var(--mantine-color-gray-1)';
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.style.backgroundColor = 'transparent';
+                                }}
+                                title="Ctrl+click to edit description"
+                              >
+                                {transaction.description}
+                              </Text>
+                            )
+                          ) : (
+                            <>
+                              <Text size="sm" fw={500}>
+                                {(transaction as Transaction).merchant?.name || transaction.description}
+                              </Text>
+                              {(transaction as Transaction).merchant?.name && 
+                               transaction.description !== (transaction as Transaction).merchant?.name && (
+                                <Text size="xs" c="dimmed">
+                                  {transaction.description}
+                                </Text>
+                              )}
+                            </>
                           )}
                         </div>
                       </Group>
                     </Table.Td>
                     <Table.Td>
-                      <Badge
-                        color={getCategoryColor(transaction.category)}
-                        variant="light"
-                        size="sm"
-                      >
-                        {formatCategoryName(transaction.category)}
-                      </Badge>
+                      {('isManualEntry' in transaction && transaction.isManualEntry) ? (
+                        <Menu shadow="md" width={240}>
+                          <Menu.Target>
+                            <Badge
+                              color={getCategoryColor(transaction.category)}
+                              variant="light"
+                              size="sm"
+                              style={{ cursor: 'pointer' }}
+                              rightSection={<IconChevronDown size={12} />}
+                            >
+                              {formatCategoryName(transaction.category)}
+                            </Badge>
+                          </Menu.Target>
+
+                          <Menu.Dropdown style={{ maxHeight: '400px', overflowY: 'auto' }}>
+                            <Menu.Label>Select Category</Menu.Label>
+                            {CATEGORY_GROUPS.map((group, groupIndex) => (
+                              <div key={group.label}>
+                                {groupIndex > 0 && <Menu.Divider />}
+                                <Menu.Label style={{ fontSize: '0.75rem', color: 'var(--mantine-color-dimmed)' }}>
+                                  {group.label}
+                                </Menu.Label>
+                                {group.categories.map((category) => (
+                                  <Menu.Item
+                                    key={category}
+                                    leftSection={getCategoryEmoji(category)}
+                                    onClick={() => updateTransactionCategory(transaction.id, category)}
+                                    style={{ 
+                                      backgroundColor: category === transaction.category ? 'var(--mantine-color-blue-0)' : undefined
+                                    }}
+                                  >
+                                    {formatCategoryName(category)}
+                                  </Menu.Item>
+                                ))}
+                              </div>
+                            ))}
+                          </Menu.Dropdown>
+                        </Menu>
+                      ) : (
+                        <Badge
+                          color={getCategoryColor(transaction.category)}
+                          variant="light"
+                          size="sm"
+                        >
+                          {formatCategoryName(transaction.category)}
+                        </Badge>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
+                      {(() => {
+                        const cardInfo = getCardInfo(transaction);
+                        return (
+                          <Badge
+                            color={cardInfo.color}
+                            variant="light"
+                            size="sm"
+                            leftSection={<Text size="xs">{cardInfo.emoji}</Text>}
+                          >
+                            {cardInfo.label}
+                          </Badge>
+                        );
+                      })()}
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm" c="dimmed">
@@ -264,9 +526,35 @@ export default function TransactionList({ transactions, selectedCategory }: Tran
                       </Text>
                     </Table.Td>
                     <Table.Td style={{ textAlign: 'right' }}>
-                      <Text size="sm" fw={600}>
-                        {formatCurrency(transaction.amount)}
-                      </Text>
+                      {'isReconciled' in transaction && (transaction as any).isReconciled ? (
+                        <Tooltip
+                          multiline
+                          w={260}
+                          label={
+                            <Stack gap={4}>
+                              {(transaction as any).reconciledParts.map((p: any) => (
+                                <Group key={p.id} justify="space-between">
+                                  <Text size="xs" c="dimmed">{p.source}</Text>
+                                  <Text size="xs" c={p.amount < 0 ? 'red' : 'green'} fw={600}>
+                                    {p.amount < 0 ? '-' : '+'}{formatCurrency(p.amount)}
+                                  </Text>
+                                </Group>
+                              ))}
+                            </Stack>
+                          }
+                        >
+                          <Text size="sm" fw={700} c="dark">£0.00</Text>
+                        </Tooltip>
+                      ) : (
+                        <Text
+                          size="sm"
+                          fw={700}
+                          c={transaction.amount < 0 ? 'red' : (transaction.amount > 0 ? 'green' : 'dark')}
+                        >
+                          {transaction.amount < 0 ? '-' : transaction.amount > 0 ? '+' : ''}
+                          {formatCurrency(transaction.amount)}
+                        </Text>
+                      )}
                     </Table.Td>
                   </Table.Tr>
                 ))}

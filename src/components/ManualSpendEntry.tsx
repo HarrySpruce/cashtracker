@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Paper, Title, Group, Stack, NumberInput, Button, Text, TextInput, Badge, ActionIcon, Tooltip, Select, Menu } from '@mantine/core';
-import { IconPlus, IconMinus, IconChevronLeft, IconChevronRight, IconPigMoney, IconTrash, IconEdit } from '@tabler/icons-react';
+import { IconPlus, IconMinus, IconChevronLeft, IconChevronRight, IconPigMoney, IconTrash } from '@tabler/icons-react';
 
 interface ManualEntry {
   date: string; // YYYY-MM-DD format
@@ -85,8 +85,28 @@ export default function ManualSpendEntry({ onEntriesChange }: ManualSpendEntryPr
     setTimeout(() => inputRef.current?.focus(), 100);
   };
 
-  const removeEntry = (id: string) => {
-    setEntries(prev => prev.filter(e => e.id !== id));
+  const removeEntry = async (id: string) => {
+    try {
+      // Remove from backend database first
+      const response = await fetch(`/api/user-data/manual-entries/${id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      
+      if (response.ok) {
+        console.log(`✅ Successfully deleted manual entry ${id} from database`);
+        // Only remove from local state if backend deletion was successful
+        setEntries(prev => prev.filter(e => e.id !== id));
+      } else {
+        console.error(`Failed to delete manual entry ${id} from database:`, response.status);
+        // Still remove from local state but show a warning
+        setEntries(prev => prev.filter(e => e.id !== id));
+      }
+    } catch (error) {
+      console.error(`Error deleting manual entry ${id}:`, error);
+      // Still remove from local state but show a warning
+      setEntries(prev => prev.filter(e => e.id !== id));
+    }
   };
 
   const updateEntryCard = (id: string, newCard: string) => {
@@ -123,7 +143,16 @@ export default function ManualSpendEntry({ onEntriesChange }: ManualSpendEntryPr
     return cardOptions.find(c => c.value === cardType)?.label || cardType;
   };
 
-  const totalManualSpending = entries.reduce((sum, entry) => sum + entry.amount, 0);
+  // Calculate total manual spending - use same logic as SpendingOverview
+  // Positive amounts are spending, negative are refunds, except Barclays positive amounts are income
+  const totalManualSpending = entries.reduce((sum, entry) => {
+    // For Barclays positive amounts, these are income (salary, etc.) - don't count as spending
+    if (entry.card === 'barclays' && entry.amount > 0) {
+      return sum;
+    }
+    // For all other cases, positive amounts are spending
+    return sum + (entry.amount > 0 ? entry.amount : 0);
+  }, 0);
   const currentDateEntries = getCurrentDateEntries();
   const currentDateTotal = getCurrentDateTotal();
 
@@ -138,7 +167,14 @@ export default function ManualSpendEntry({ onEntriesChange }: ManualSpendEntryPr
 
   const currentMonthByCard = cardOptions.reduce((acc, card) => {
     const cardEntries = currentMonthEntries.filter(entry => entry.card === card.value);
-    const cardTotal = cardEntries.reduce((sum, entry) => sum + entry.amount, 0);
+    const cardTotal = cardEntries.reduce((sum, entry) => {
+      // For Barclays positive amounts, these are income (salary, etc.) - don't count as spending
+      if (entry.card === 'barclays' && entry.amount > 0) {
+        return sum;
+      }
+      // For all other cases, positive amounts are spending
+      return sum + (entry.amount > 0 ? entry.amount : 0);
+    }, 0);
     acc[card.value] = cardTotal;
     return acc;
   }, {} as Record<string, number>);

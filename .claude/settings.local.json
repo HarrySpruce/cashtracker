@@ -13,7 +13,9 @@
       "Bash(cat:*)",
       "Bash(set NODE_ENV=development)",
       "Bash(set MONZO_CLIENT_ID=oauth2client_0000AxN1xfwtfQi3EwsCBu)",
-      "Bash(set MONZO_CLIENT_SECRET=mnzpub.ftYZe02S34F4m8ZVmUEAsgxFz0cQG+bM60T4HkP9P0cHI9bkoYeUH5k7MXhS3/iKEVWvAaAicbbJ1JevtEBkKQ==)"
+      "Bash(set MONZO_CLIENT_SECRET=mnzpub.ftYZe02S34F4m8ZVmUEAsgxFz0cQG+bM60T4HkP9P0cHI9bkoYeUH5k7MXhS3/iKEVWvAaAicbbJ1JevtEBkKQ==)",
+      "Bash(mkdir:*)",
+      "Bash(cmd //c:*)"
     ],
     "deny": [],
     "ask": [],
